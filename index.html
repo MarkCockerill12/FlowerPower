@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <meta name="theme-color" content="#060509" />
+  <meta name="description" content="Flower Power — procedurally coded bouquets you can play with, then export as wallpapers (PNG, GIF, video)." />
+  <title>Flower Power</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌷</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@1,9..144,400;1,9..144,600&family=Outfit:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <canvas id="stage" aria-label="Interactive bouquet of coded flowers"></canvas>
+
+  <header class="top">
+    <h1 class="brand">Flower <em>Power</em></h1>
+    <div class="top-actions">
+      <button class="icon-btn" id="btn-hide" title="Hide controls" aria-label="Hide controls">
+        <svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+      </button>
+      <button class="icon-btn" id="btn-shuffle" title="New arrangement" aria-label="New arrangement">
+        <svg viewBox="0 0 24 24"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
+      </button>
+      <button class="pill-btn" id="btn-export">
+        <svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
+        Export
+      </button>
+    </div>
+  </header>
+
+  <p class="hint" id="hint">Drag the flowers · tap one to shake its petals · tap the air for a gust</p>
+
+  <section class="panel" id="panel" aria-label="Bouquet controls">
+    <div class="row chips" id="types" role="radiogroup" aria-label="Flower type"></div>
+    <div class="row palette-row">
+      <div class="swatches" id="palettes" role="radiogroup" aria-label="Colour preset"></div>
+      <span class="palette-name" id="palette-name"></span>
+    </div>
+    <div class="row sliders">
+      <label>Stems <output id="count-out">13</output>
+        <input type="range" id="count" min="5" max="25" step="1" value="13" />
+      </label>
+      <label>Breeze <output id="breeze-out">1.0</output>
+        <input type="range" id="breeze" min="0" max="2.5" step="0.1" value="1" />
+      </label>
+    </div>
+  </section>
+
+  <button class="icon-btn show-ui" id="btn-show" title="Show controls" aria-label="Show controls">
+    <svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+  </button>
+
+  <dialog class="modal" id="export-modal">
+    <form method="dialog" class="modal-inner" id="export-form">
+      <div class="modal-head">
+        <h2>Export as</h2>
+        <button class="icon-btn" value="cancel" aria-label="Close">
+          <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+
+      <div class="seg" id="fmt" role="radiogroup" aria-label="Format">
+        <button type="button" data-v="png" class="on">Picture<small>PNG</small></button>
+        <button type="button" data-v="gif">GIF<small>looping</small></button>
+        <button type="button" data-v="video" id="fmt-video">Video<small>live wallpaper</small></button>
+      </div>
+
+      <div class="seg" id="size" role="radiogroup" aria-label="Size">
+        <button type="button" data-v="phone" class="on">Phone</button>
+        <button type="button" data-v="desktop">Desktop</button>
+        <button type="button" data-v="square">Square</button>
+        <button type="button" data-v="screen">This screen</button>
+      </div>
+      <p class="size-note" id="size-note"></p>
+
+      <div class="progress" id="progress" hidden><div class="bar" id="bar"></div><span id="progress-label"></span></div>
+
+      <div class="preview" id="preview" hidden></div>
+
+      <div class="modal-actions">
+        <button type="button" class="pill-btn primary" id="btn-render">Create</button>
+        <a class="pill-btn primary" id="btn-download" hidden>Download</a>
+        <button type="button" class="pill-btn" id="btn-share" hidden>Share / Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

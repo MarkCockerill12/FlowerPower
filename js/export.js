@@ -1,0 +1,146 @@
+// Exports: still PNG (current pose), looping GIF and looping video (pre-rendered sway).
+
+import { GIFEncoder, quantize, applyPalette } from './vendor/gifenc.js';
+import { renderScene, fit } from './render.js';
+import { restPose, LOOP } from './bouquet.js';
+
+export const SIZES = {
+  png: {
+    phone: [1290, 2796],
+    desktop: [3840, 2160],
+    square: [2048, 2048],
+  },
+  gif: {
+    phone: [450, 976],
+    desktop: [960, 540],
+    square: [640, 640],
+  },
+  video: {
+    phone: [1080, 2340],
+    desktop: [1920, 1080],
+    square: [1080, 1080],
+  },
+};
+
+export function sizeFor(format, preset) {
+  if (preset === 'screen') {
+    const dpr = Math.min(window.devicePixelRatio || 1, format === 'png' ? 3 : 1);
+    let w = Math.round(window.innerWidth * dpr);
+    let h = Math.round(window.innerHeight * dpr);
+    const cap = format === 'gif' ? 960 : format === 'video' ? 1920 : 4096;
+    const k = Math.min(1, cap / Math.max(w, h));
+    return [Math.round(w * k) & ~1, Math.round(h * k) & ~1];
+  }
+  return SIZES[format][preset];
+}
+
+function canvasOf(w, h) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  return c;
+}
+
+// Tall (phone) canvases are width-bound, so zoom in a little to fill the wallpaper.
+const viewFor = (w, h) => fit(w, h, { top: h * 0.04, bottom: h * 0.03 }, h / w > 1.3 ? 1.14 : 0.96);
+
+/** Kinematic (physics-free) pose of the bouquet at time t — loops perfectly over LOOP. */
+function loopScene(state, t) {
+  return {
+    t,
+    accent: state.accent,
+    ribbon: state.ribbon,
+    petals: null,
+    stems: state.bouquet.stems.map((st) => ({ ...st, pts: restPose(st, t, state.breeze, 1), grow: 1, kick: 0 })),
+  };
+}
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+export async function exportPNG(state, w, h) {
+  const cv = canvasOf(w, h);
+  const ctx = cv.getContext('2d');
+  const scene = {
+    t: state.time,
+    accent: state.accent,
+    ribbon: state.ribbon,
+    petals: null,
+    stems: state.bouquet.stems.map((st) => ({ ...st, grow: 1 })),
+  };
+  renderScene(ctx, w, h, scene, viewFor(w, h), new Map());
+  return new Promise((res) => cv.toBlob(res, 'image/png'));
+}
+
+export async function exportGIF(state, w, h, onProgress) {
+  const fps = 20;
+  const frames = LOOP * fps;
+  const cv = canvasOf(w, h);
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  const view = viewFor(w, h);
+  const cache = new Map();
+  const grab = (i) => {
+    renderScene(ctx, w, h, loopScene(state, (i / frames) * LOOP), view, cache);
+    return ctx.getImageData(0, 0, w, h).data;
+  };
+  // One global palette sampled across the loop -> no colour flicker between frames.
+  const samples = [0, 0.25, 0.5, 0.75].map((f) => grab(Math.floor(f * frames)));
+  const joined = new Uint8ClampedArray(samples.reduce((n, s) => n + s.length, 0));
+  let o = 0;
+  for (const s of samples) {
+    joined.set(s, o);
+    o += s.length;
+  }
+  const palette = quantize(joined, 256, { format: 'rgb565' });
+  const gif = GIFEncoder();
+  for (let i = 0; i < frames; i++) {
+    const data = grab(i);
+    const index = applyPalette(data, palette, 'rgb565');
+    gif.writeFrame(index, w, h, { palette: i === 0 ? palette : undefined, delay: 1000 / fps, repeat: 0 });
+    onProgress?.((i + 1) / frames);
+    if (i % 2 === 0) await tick();
+  }
+  gif.finish();
+  return new Blob([gif.bytes()], { type: 'image/gif' });
+}
+
+export function videoSupported() {
+  return typeof MediaRecorder !== 'undefined' && !!HTMLCanvasElement.prototype.captureStream;
+}
+
+function pickMime() {
+  const opts = ['video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+  return opts.find((m) => MediaRecorder.isTypeSupported?.(m)) || '';
+}
+
+/** Records two seamless sway loops in real time (≈8 s). */
+export async function exportVideo(state, w, h, onProgress) {
+  const cv = canvasOf(w, h);
+  const ctx = cv.getContext('2d');
+  const view = viewFor(w, h);
+  const cache = new Map();
+  renderScene(ctx, w, h, loopScene(state, 0), view, cache);
+  const mime = pickMime();
+  const stream = cv.captureStream(30);
+  const rec = new MediaRecorder(stream, { mimeType: mime || undefined, videoBitsPerSecond: 12_000_000 });
+  const chunks = [];
+  rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  const done = new Promise((r) => (rec.onstop = r));
+  const total = LOOP * 2 * 1000;
+  rec.start(250);
+  const t0 = performance.now();
+  await new Promise((resolve) => {
+    const frame = () => {
+      const el = performance.now() - t0;
+      renderScene(ctx, w, h, loopScene(state, (el / 1000) % LOOP), view, cache);
+      onProgress?.(Math.min(1, el / total));
+      if (el < total) requestAnimationFrame(frame);
+      else resolve();
+    };
+    requestAnimationFrame(frame);
+  });
+  rec.stop();
+  await done;
+  stream.getTracks().forEach((t) => t.stop());
+  const type = rec.mimeType || mime || 'video/webm';
+  return new Blob(chunks, { type: type.split(';')[0] });
+}
