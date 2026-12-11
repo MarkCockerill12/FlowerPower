@@ -98,39 +98,74 @@ export async function exportGIF(state, w, h, onProgress) {
     return out;
   };
   const fgSamples = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => grab(Math.floor((k / 8) * frames)));
-  const bgScene = (t) => ({ ...loopScene(state, t), stems: [] });
-  const bgSamples = [0, 1, 2, 3].map((k) => {
-    renderScene(ctx, w, h, bgScene((k / 4) * LOOP), view, cache);
-    return ctx.getImageData(0, 0, w, h).data;
-  });
+  // Static backdrop (gradient + vignette, no fireflies/flowers), averaged over a few renders so
+  // renderer noise (dithering on some mobile browsers) does not get baked into the reference.
+  const bgSum = new Float32Array(w * h * 4);
+  const BG_RUNS = 4;
+  for (let k = 0; k < BG_RUNS; k++) {
+    renderScene(ctx, w, h, { ...loopScene(state, 0), stems: [], noFlies: true }, view, cache);
+    const d = ctx.getImageData(0, 0, w, h).data;
+    for (let q = 0; q < d.length; q++) bgSum[q] += d[q];
+  }
+  const bgData = new Uint8ClampedArray(bgSum.length);
+  for (let q = 0; q < bgSum.length; q++) bgData[q] = Math.round(bgSum[q] / BG_RUNS);
+  const bgSamples = [bgData];
+  for (let k = 0; k < 4; k++) {
+    renderScene(ctx, w, h, { ...loopScene(state, (k / 4) * LOOP), stems: [] }, view, cache);
+    bgSamples.push(ctx.getImageData(0, 0, w, h).data);
+  }
   const palette = [
     ...quantize(join(bgSamples), 64, { format: 'rgb565' }),
     ...quantize(join(fgSamples), 192, { format: 'rgb565' }),
   ];
-  const HOLD = 10;
-  let ref;
-  let prevIdx;
+  const pr = palette.map((c) => c[0]);
+  const pg = palette.map((c) => c[1]);
+  const pb = palette.map((c) => c[2]);
+  // Backdrop indices with a fixed 4x4 Bayer dither: smooth glow instead of hard rings, and
+  // because it is computed once it cannot shimmer between frames.
+  const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+  const ditherOff = new Float32Array(w * h);
+  for (let y = 0, p = 0; y < h; y++) for (let x = 0; x < w; x++, p++) ditherOff[p] = (BAYER[(y & 3) * 4 + (x & 3)] / 16 - 0.47) * 8;
+  const dither = (src, dst) => {
+    for (let p = 0, q = 0; p < ditherOff.length; p++, q += 4) {
+      dst[q] = src[q] + ditherOff[p];
+      dst[q + 1] = src[q + 1] + ditherOff[p];
+      dst[q + 2] = src[q + 2] + ditherOff[p];
+      dst[q + 3] = 255;
+    }
+    return dst;
+  };
+  const dithered = dither(bgData, new Uint8ClampedArray(bgData.length));
+  const bgIdx = applyPalette(dithered, palette, 'rgb565');
+  // LOCK: pixels within render noise of the backdrop reuse its exact index every frame, so the
+  // background is byte-identical across the loop.
+  // MARGIN: elsewhere a pixel keeps last frame's index unless the new nearest entry is clearly
+  // closer (by MARGIN in RGB distance) — noise can't flip it, real motion still does.
+  const LOCK = 8; // max per-channel difference
+  const MARGIN = 7;
+  let prevIdx = null;
+  const frameBuf = new Uint8ClampedArray(w * h * 4);
   const gif = GIFEncoder();
-  for (let i = 0; i < frames; i++) {
-    const data = grab(i);
-    const index = applyPalette(data, palette, 'rgb565');
-    // Hysteresis: a pixel keeps its previous shade unless its colour truly moved. Kills
-    // frame-to-frame boundary flips from tiny render noise (seen on mobile GPUs).
-    if (i === 0) {
-      ref = new Uint8ClampedArray(data);
-      prevIdx = index;
-    } else {
-      for (let p = 0, q = 0; p < index.length; p++, q += 4) {
-        const d = Math.abs(data[q] - ref[q]) + Math.abs(data[q + 1] - ref[q + 1]) + Math.abs(data[q + 2] - ref[q + 2]);
-        if (d <= HOLD) index[p] = prevIdx[p];
-        else {
-          ref[q] = data[q];
-          ref[q + 1] = data[q + 1];
-          ref[q + 2] = data[q + 2];
-          prevIdx[p] = index[p];
+  // i = -1 renders the last frame first (not written) to seed prevIdx -> the loop seam matches.
+  for (let i = -1; i < frames; i++) {
+    const data = grab((i + frames) % frames);
+    const dd = dither(data, frameBuf);
+    const index = applyPalette(dd, palette, 'rgb565');
+    for (let p = 0, q = 0; p < index.length; p++, q += 4) {
+      if (Math.max(Math.abs(data[q] - bgData[q]), Math.abs(data[q + 1] - bgData[q + 1]), Math.abs(data[q + 2] - bgData[q + 2])) <= LOCK) {
+        index[p] = bgIdx[p];
+      } else if (prevIdx) {
+        const o = prevIdx[p], n = index[p];
+        if (o !== n) {
+          const r = dd[q], g = dd[q + 1], b = dd[q + 2];
+          const eo = Math.hypot(r - pr[o], g - pg[o], b - pb[o]);
+          const en = Math.hypot(r - pr[n], g - pg[n], b - pb[n]);
+          if (eo <= en + MARGIN) index[p] = o;
         }
       }
     }
+    prevIdx = index;
+    if (i < 0) continue;
     gif.writeFrame(index, w, h, { palette: i === 0 ? palette : undefined, delay: 1000 / fps, repeat: 0 });
     onProgress?.((i + 1) / frames);
     if (i % 2 === 0) await tick();

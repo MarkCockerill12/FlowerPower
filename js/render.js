@@ -22,7 +22,7 @@ const flies = (() => {
   }));
 })();
 
-function background(ctx, w, h, accent, t) {
+function background(ctx, w, h, accent, t, showFlies = true) {
   ctx.fillStyle = '#060509';
   ctx.fillRect(0, 0, w, h);
   const m = Math.max(w, h);
@@ -37,7 +37,7 @@ function background(ctx, w, h, accent, t) {
   const ph = (t / LOOP) * TAU;
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  for (const f of flies) {
+  for (const f of showFlies ? flies : []) {
     const x = (f.x + Math.sin(ph * f.k + f.ph) * f.ax) * w;
     const y = (f.y + Math.cos(ph + f.ph) * f.ay) * h;
     const a = 0.15 + 0.45 * (0.5 + 0.5 * Math.sin(ph * f.k + f.tw));
@@ -205,11 +205,11 @@ function drawPetals(ctx, petals) {
 
 /**
  * Draw a full frame. ctx is in device pixels.
- * scene = { stems, petals, accent, ribbon, t }
+ * scene = { stems, petals, accent, ribbon, t, noFlies? }
  */
 export function renderScene(ctx, w, h, scene, view, cache) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  background(ctx, w, h, scene.accent, scene.t);
+  background(ctx, w, h, scene.accent, scene.t, !scene.noFlies);
   ctx.setTransform(view.s, 0, 0, view.s, view.tx, view.ty);
   drawStems(ctx, scene.stems);
   ribbon(ctx, scene.ribbon);
