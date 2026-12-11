@@ -86,15 +86,27 @@ export async function exportGIF(state, w, h, onProgress) {
     renderScene(ctx, w, h, loopScene(state, (i / frames) * LOOP), view, cache);
     return ctx.getImageData(0, 0, w, h).data;
   };
-  // One global palette sampled across the loop -> no colour flicker between frames.
-  const samples = [0, 0.25, 0.5, 0.75].map((f) => grab(Math.floor(f * frames)));
-  const joined = new Uint8ClampedArray(samples.reduce((n, s) => n + s.length, 0));
-  let o = 0;
-  for (const s of samples) {
-    joined.set(s, o);
-    o += s.length;
-  }
-  const palette = quantize(joined, 256, { format: 'rgb565' });
+  // One global palette -> no colour flicker between frames. The dark background gradient needs
+  // its own reserved shades (64) or it snaps between a few flower-dominated entries as glows move.
+  const join = (arr) => {
+    const out = new Uint8ClampedArray(arr.reduce((n, d) => n + d.length, 0));
+    let o = 0;
+    for (const d of arr) {
+      out.set(d, o);
+      o += d.length;
+    }
+    return out;
+  };
+  const fgSamples = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => grab(Math.floor((k / 8) * frames)));
+  const bgScene = (t) => ({ ...loopScene(state, t), stems: [] });
+  const bgSamples = [0, 1, 2, 3].map((k) => {
+    renderScene(ctx, w, h, bgScene((k / 4) * LOOP), view, cache);
+    return ctx.getImageData(0, 0, w, h).data;
+  });
+  const palette = [
+    ...quantize(join(bgSamples), 64, { format: 'rgb565' }),
+    ...quantize(join(fgSamples), 192, { format: 'rgb565' }),
+  ];
   const gif = GIFEncoder();
   for (let i = 0; i < frames; i++) {
     const data = grab(i);
