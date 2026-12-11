@@ -107,10 +107,30 @@ export async function exportGIF(state, w, h, onProgress) {
     ...quantize(join(bgSamples), 64, { format: 'rgb565' }),
     ...quantize(join(fgSamples), 192, { format: 'rgb565' }),
   ];
+  const HOLD = 10;
+  let ref;
+  let prevIdx;
   const gif = GIFEncoder();
   for (let i = 0; i < frames; i++) {
     const data = grab(i);
     const index = applyPalette(data, palette, 'rgb565');
+    // Hysteresis: a pixel keeps its previous shade unless its colour truly moved. Kills
+    // frame-to-frame boundary flips from tiny render noise (seen on mobile GPUs).
+    if (i === 0) {
+      ref = new Uint8ClampedArray(data);
+      prevIdx = index;
+    } else {
+      for (let p = 0, q = 0; p < index.length; p++, q += 4) {
+        const d = Math.abs(data[q] - ref[q]) + Math.abs(data[q + 1] - ref[q + 1]) + Math.abs(data[q + 2] - ref[q + 2]);
+        if (d <= HOLD) index[p] = prevIdx[p];
+        else {
+          ref[q] = data[q];
+          ref[q + 1] = data[q + 1];
+          ref[q + 2] = data[q + 2];
+          prevIdx[p] = index[p];
+        }
+      }
+    }
     gif.writeFrame(index, w, h, { palette: i === 0 ? palette : undefined, delay: 1000 / fps, repeat: 0 });
     onProgress?.((i + 1) / frames);
     if (i % 2 === 0) await tick();
