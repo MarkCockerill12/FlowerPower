@@ -44,6 +44,10 @@ function canvasOf(w, h) {
 // Tall (phone) canvases are width-bound, so zoom in a little to fill the wallpaper.
 const viewFor = (w, h) => fit(w, h, { top: h * 0.04, bottom: h * 0.03 }, h / w > 1.3 ? 1.14 : 0.96);
 
+// Exports are small and silent, so sway is boosted (and floored) to read clearly.
+// Still periodic in LOOP, so the loop stays seamless.
+const exportBreeze = (state) => Math.max(state.breeze, 1) * 2.2;
+
 /** Kinematic (physics-free) pose of the bouquet at time t — loops perfectly over LOOP. */
 function loopScene(state, t) {
   return {
@@ -51,7 +55,7 @@ function loopScene(state, t) {
     accent: state.accent,
     ribbon: state.ribbon,
     petals: null,
-    stems: state.bouquet.stems.map((st) => ({ ...st, pts: restPose(st, t, state.breeze, 1), grow: 1, kick: 0 })),
+    stems: state.bouquet.stems.map((st) => ({ ...st, pts: restPose(st, t, exportBreeze(state), 1), grow: 1, kick: 0 })),
   };
 }
 
